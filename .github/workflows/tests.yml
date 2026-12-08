@@ -1,0 +1,60 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest (python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - name: Install (fails if uv.lock is out of date)
+        run: uv sync --locked
+      - name: Run tests
+        run: uv run pytest -q
+
+  package:
+    name: build and install the package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+      - name: Build sdist and wheel
+        run: uv build --out-dir dist
+      - name: Install the wheel into a clean environment with pip
+        run: |
+          uv venv --seed --python 3.13 "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+      - name: Smoke-test the installed package (outside the source tree)
+        working-directory: ${{ runner.temp }}
+        run: |
+          V="$RUNNER_TEMP/venv/bin"
+          "$V/prettymolecule" "CCC(C)N1C(=O)NC(C)=C(Br)C1=O" -o bromacil.svg
+          "$V/python" -m prettymolecule "InChI=1S/C6H6O/c7-6-4-2-1-3-5-6/h1-5,7H" -o phenol.svg
+          "$V/prettymolecule" CCO --interactive --background white
+          test -s bromacil.svg && test -s phenol.svg && test -s prettymolecule.html
+          "$V/python" -c "import prettymolecule.app, prettymolecule as pm; print(pm.__version__)"
+          "$V/prettymolecule" --interactive --no-browser --port 8765 &
+          PID=$!
+          sleep 5
+          curl --fail --silent --show-error http://127.0.0.1:8765/ > /dev/null
+          kill $PID

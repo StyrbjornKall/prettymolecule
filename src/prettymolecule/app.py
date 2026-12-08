@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .core import (
     VIEWER_JS_URL,
     _interactive_entry,
+    _json_for_script,
     _parse_structure,
     molecule_from_smiles,
     render_svg,
@@ -246,7 +247,7 @@ def serve(defaults: dict | None = None, port: int = 0, open_browser: bool = True
 def build_page(cfg: dict, viewer_src: str = VIEWER_JS_URL) -> str:
     import html as _html
 
-    boot = json.dumps({"defaults": cfg, "schema": SETTINGS}).replace("</", "<\\/")
+    boot = _json_for_script({"defaults": cfg, "schema": SETTINGS})
     return (_PAGE
             .replace("__VIEWER_SRC__", _html.escape(viewer_src, quote=True))
             .replace("__BOOT__", boot))

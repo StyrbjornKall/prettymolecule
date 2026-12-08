@@ -374,6 +374,11 @@ VIEWER_JS_URL = "https://3dmol.csb.pitt.edu/build/3Dmol-min.js"
 _INTERACTIVE_DEFAULT = "prettymolecule.html"
 
 
+def _json_for_script(obj) -> str:
+    """JSON that is safe to embed in a <script> element: no '<' can end the tag or open '<!--'."""
+    return json.dumps(obj).replace("<", "\\u003c")
+
+
 def _molblock(symbols: list, xyz: np.ndarray, bonds: list, name: str) -> str:
     """MDL V2000 mol block, so the viewer gets the real bond orders."""
     clean = re.sub(r"[\r\n]+", " ", name)[:80]
@@ -464,8 +469,7 @@ def render_html_3d(
         e["background"] = background or "white"
         e["alpha"] = 1.0 if background else 0.0
 
-    # JSON inside <script>: neutralise "</" so a name cannot close the tag
-    data = json.dumps(entries).replace("</", "<\\/")
+    data = _json_for_script(entries)
     cards = "\n".join(
         f'<figure><div id="{e["id"]}" class="viewer"></div>'
         f"<figcaption><strong>{_html.escape(e['name'] or e['id'])}</strong></figcaption></figure>"

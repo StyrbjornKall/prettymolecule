@@ -1,5 +1,7 @@
 # prettymolecule
 
+[![tests](https://github.com/StyrbjornKall/prettymolecule/actions/workflows/tests.yml/badge.svg)](https://github.com/StyrbjornKall/prettymolecule/actions/workflows/tests.yml)
+
 Turn a SMILES string into a flat, stylised ball-and-stick SVG (or HTML gallery).
 
 ## Install

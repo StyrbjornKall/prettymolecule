@@ -7,7 +7,7 @@ name = "prettymolecule"
 version = "0.1.0"
 description = "Turn a SMILES string into a flat, stylised ball-and-stick SVG/HTML figure"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 dependencies = ["numpy", "rdkit"]
 keywords = ["chemistry", "smiles", "svg", "visualization", "rdkit"]
@@ -23,3 +23,10 @@ Homepage = "https://github.com/StyrbjornKall/prettymolecule"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
