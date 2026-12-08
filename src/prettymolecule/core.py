@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import html as _html
+import json
 import math
 import os
 import re
@@ -170,6 +171,20 @@ def _f(x: float) -> str:
 # --------------------------------------------------------------------------
 # SVG renderer
 # --------------------------------------------------------------------------
+def _visible_atoms(mol: Molecule, hydrogens: str) -> list:
+    """Per-atom visibility under the 'none' | 'polar' | 'all' hydrogen policy."""
+    n = len(mol.symbols)
+    show = [True] * n
+    if hydrogens != "all":
+        for i, s in enumerate(mol.symbols):
+            if s != "H":
+                continue
+            nb = mol.neighbours(i)
+            polar = hydrogens == "polar" and any(mol.symbols[j] in POLAR_H_PARENTS for j in nb)
+            show[i] = polar
+    return show
+
+
 def render_svg(
     mol: Molecule,
     width: int = 500,
@@ -189,14 +204,7 @@ def render_svg(
     n = len(mol.symbols)
 
     # ---- which atoms to draw -------------------------------------------
-    show = [True] * n
-    if hydrogens != "all":
-        for i, s in enumerate(mol.symbols):
-            if s != "H":
-                continue
-            nb = mol.neighbours(i)
-            polar = hydrogens == "polar" and any(mol.symbols[j] in POLAR_H_PARENTS for j in nb)
-            show[i] = polar
+    show = _visible_atoms(mol, hydrogens)
     shown_idx = [i for i in range(n) if show[i]]
     heavy_mask = np.array([mol.symbols[i] != "H" for i in range(n)])
     if not heavy_mask.any():
@@ -347,6 +355,138 @@ def render_html(entries: list[tuple[str, str, str]]) -> str:
 
 
 # --------------------------------------------------------------------------
+# Interactive HTML (rotate / zoom / pan in the browser, via 3Dmol.js)
+# --------------------------------------------------------------------------
+VIEWER_JS_URL = "https://3dmol.csb.pitt.edu/build/3Dmol-min.js"
+
+
+def _molblock(symbols: list, xyz: np.ndarray, bonds: list, name: str) -> str:
+    """MDL V2000 mol block, so the viewer gets the real bond orders."""
+    clean = re.sub(r"[\r\n]+", " ", name)[:80]
+    lines = [clean, "  prettymolecule    3D", "",
+             f"{len(symbols):3d}{len(bonds):3d}  0  0  0  0  0  0  0  0999 V2000"]
+    for s, (x, y, z) in zip(symbols, xyz):
+        lines.append(f"{x:10.4f}{y:10.4f}{z:10.4f} {s:<3} 0  0  0  0  0  0  0  0  0  0  0  0")
+    for i, j, order in bonds:
+        lines.append(f"{i + 1:3d}{j + 1:3d}{order:3d}  0")
+    lines.append("M  END")
+    return "\n".join(lines) + "\n"
+
+
+def _interactive_entry(mol: Molecule, hydrogens: str, ball_size: float) -> dict:
+    show = _visible_atoms(mol, hydrogens)
+    heavy_mask = np.array([s != "H" for s in mol.symbols])
+    if not heavy_mask.any():
+        heavy_mask[:] = True
+    # centre and align principal axes; the viewer's trackball handles the rest
+    xyz = orient(np.asarray(mol.coords, float), heavy_mask, 0.0, 0.0, 0.0)
+
+    keep = [i for i in range(len(mol.symbols)) if show[i]]
+    remap = {old: new for new, old in enumerate(keep)}
+    symbols = [mol.symbols[i] for i in keep]
+    bonds = [(remap[i], remap[j], order) for (i, j, order) in mol.bonds
+             if i in remap and j in remap]
+
+    styles, seen = [], set()
+    for s in symbols:
+        if s in seen:
+            continue
+        seen.add(s)
+        is_h = s == "H"
+        styles.append({
+            "elem": s,
+            "color": PALETTE.get(s, DEFAULT_COLOR),
+            "radius": (R_H if is_h else R_HEAVY) * ball_size,
+        })
+    return {
+        "name": mol.name,
+        "block": _molblock(symbols, xyz[keep], bonds, mol.name),
+        "styles": styles,
+    }
+
+
+_INTERACTIVE_JS = """
+(function () {
+  var MOLS = __DATA__;
+  MOLS.forEach(function (m) {
+    var viewer = $3Dmol.createViewer(document.getElementById(m.id), {
+      backgroundColor: m.background,
+      backgroundAlpha: m.alpha
+    });
+    viewer.addModel(m.block, "sdf");
+    m.styles.forEach(function (s) {
+      viewer.setStyle({elem: s.elem}, {
+        stick: {color: s.color, radius: 0.15},
+        sphere: {color: s.color, radius: s.radius}
+      });
+    });
+    viewer.zoomTo();
+    viewer.render();
+  });
+})();
+"""
+
+
+def render_html_3d(
+    mols: list,
+    hydrogens: str = "polar",       # "none" | "polar" | "all"
+    ball_size: float = 1.0,
+    background: str | None = None,  # None = transparent page background
+    title: str = "Molecules",
+    height: int = 420,
+    viewer_src: str = VIEWER_JS_URL,
+) -> str:
+    """Self-contained HTML page with one interactive 3D viewer per molecule.
+
+    Drag to rotate, scroll to zoom, right-drag to pan. The page loads 3Dmol.js
+    from `viewer_src` at view time, so it needs network access (or pass a local
+    copy of 3Dmol-min.js as `viewer_src`).
+    """
+    if isinstance(mols, Molecule):
+        mols = [mols]
+    entries = [_interactive_entry(m, hydrogens, ball_size) for m in mols]
+    for k, e in enumerate(entries):
+        e["id"] = f"mol-{k}"
+        e["background"] = background or "white"
+        e["alpha"] = 1.0 if background else 0.0
+
+    # JSON inside <script>: neutralise "</" so a name cannot close the tag
+    data = json.dumps(entries).replace("</", "<\\/")
+    cards = "\n".join(
+        f'<figure><div id="{e["id"]}" class="viewer"></div>'
+        f"<figcaption><strong>{_html.escape(e['name'] or e['id'])}</strong></figcaption></figure>"
+        for e in entries
+    )
+    bg_css = background or "transparent"
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_html.escape(title)}</title>
+<style>
+  :root {{ --bg:#ffffff; --fg:#1b1b1b; --muted:#6b6b6b; --card:#f6f6f6; color-scheme: light dark; }}
+  @media (prefers-color-scheme: dark) {{ :root {{ --bg:#17171a; --fg:#eee; --muted:#9a9a9a; --card:#222226; }} }}
+  body {{ margin:0; padding:24px; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui,sans-serif; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }}
+  figure {{ margin:0; background:var(--card); border-radius:12px; padding:12px; }}
+  .viewer {{ position:relative; width:100%; height:{int(height)}px; background:{_html.escape(bg_css)}; border-radius:8px; overflow:hidden; }}
+  figcaption {{ margin-top:6px; }}
+  .hint {{ color:var(--muted); font-size:12px; margin:0 0 12px; }}
+</style>
+<script src="{_html.escape(viewer_src)}"></script>
+</head>
+<body>
+<h1 style="font-size:18px;margin:0 0 4px">{_html.escape(title)}</h1>
+<p class="hint">Drag to rotate · scroll to zoom · right-drag to pan</p>
+<div class="grid">
+{cards}
+</div>
+<noscript><p>Interactive view needs JavaScript and the 3Dmol.js viewer.</p></noscript>
+<script>{_INTERACTIVE_JS.replace("__DATA__", data)}</script>
+</body></html>
+"""
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 def _slug(s: str) -> str:
@@ -373,6 +513,9 @@ def main(argv=None):
     ap.add_argument("-o", "--out", help="output .svg path (single molecule)")
     ap.add_argument("--outdir", default=".", help="directory for SVGs when several molecules")
     ap.add_argument("--html", help="also write an HTML page (gallery) to this path")
+    ap.add_argument("--interactive", nargs="?", const="prettymolecule.html", metavar="PATH",
+                    help="write an interactive HTML page (drag to rotate, scroll to zoom); "
+                         "relative paths and the default name go in the current directory")
     ap.add_argument("--png", help="also write a PNG (needs cairosvg: pip install cairosvg)")
     ap.add_argument("--width", type=int, default=500)
     ap.add_argument("--height", type=int, default=400)
@@ -400,9 +543,11 @@ def main(argv=None):
             jobs[k] = (jobs[k][0], nm)
 
     entries = []
+    mols = []
     for k, (smi, nm) in enumerate(jobs):
         nm = nm or f"molecule_{k + 1}"
         mol = molecule_from_smiles(smi, seed=a.seed, n_confs=a.confs, name=nm, flat=a.flat)
+        mols.append(mol)
         svg = render_svg(
             mol, a.width, a.height, a.hydrogens, a.rx, a.ry, a.rz,
             a.perspective, a.background, ball_size=a.ball_size, flat=a.flat,
@@ -417,19 +562,26 @@ def main(argv=None):
             path = os.path.join(a.outdir, _slug(nm) + ".svg")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(svg)
-        print("wrote", path)
+        print("wrote", os.path.abspath(path))
         if a.png and len(entries) == 1:
             try:
                 import cairosvg
                 cairosvg.svg2png(bytestring=svg.encode(), write_to=a.png, scale=2)
-                print("wrote", a.png)
+                print("wrote", os.path.abspath(a.png))
             except ImportError:
                 print("PNG skipped: pip install cairosvg", file=sys.stderr)
 
     if a.html:
         with open(a.html, "w", encoding="utf-8") as fh:
             fh.write(render_html(entries))
-        print("wrote", a.html)
+        print("wrote", os.path.abspath(a.html))
+
+    if a.interactive:
+        page = render_html_3d(mols, hydrogens=a.hydrogens, ball_size=a.ball_size,
+                              background=a.background, title="prettymolecule")
+        with open(a.interactive, "w", encoding="utf-8") as fh:
+            fh.write(page)
+        print("wrote", os.path.abspath(a.interactive))
 
 
 if __name__ == "__main__":

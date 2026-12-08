@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Turn a SMILES string into a flat, stylised ball-and-stick SVG/HTML figure"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = ["numpy", "rdkit"]
 keywords = ["chemistry", "smiles", "svg", "visualization", "rdkit"]
 
