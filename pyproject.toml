@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prettymolecule"
+version = "0.1.0"
+description = "Turn a SMILES string into a flat, stylised ball-and-stick SVG/HTML figure"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["numpy", "rdkit"]
+keywords = ["chemistry", "smiles", "svg", "visualization", "rdkit"]
+
+[project.optional-dependencies]
+png = ["cairosvg"]
+
+[project.scripts]
+prettymolecule = "prettymolecule.core:main"
+
+[project.urls]
+Homepage = "https://github.com/StyrbjornKall/prettymolecule"
+
+[tool.setuptools.packages.find]
+where = ["src"]
