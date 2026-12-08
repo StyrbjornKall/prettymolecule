@@ -80,21 +80,34 @@ class Molecule:
 # --------------------------------------------------------------------------
 # RDKit front end: SMILES -> 3D molecule
 # --------------------------------------------------------------------------
-def molecule_from_smiles(smiles: str, seed: int = 7, n_confs: int = 20, name: str = "", flat: bool = False) -> Molecule:
+def _parse_structure(text: str):
+    """RDKit mol (no explicit Hs, largest fragment only) from a SMILES or InChI string."""
     try:
         from rdkit import Chem
-        from rdkit.Chem import AllChem
     except ImportError:
-        sys.exit("RDKit is required for SMILES parsing:  pip install rdkit")
+        sys.exit("RDKit is required for structure parsing:  pip install rdkit")
 
-    mol = Chem.MolFromSmiles(smiles.strip())
+    text = text.strip()
+    if text.startswith("InChI="):
+        mol = Chem.MolFromInchi(text)
+    else:
+        mol = Chem.MolFromSmiles(text)
     if mol is None:
-        raise ValueError(f"Could not parse SMILES: {smiles!r}")
+        raise ValueError(f"Could not parse SMILES/InChI: {text!r}")
 
     # keep only the largest fragment (strips counter-ions / solvent)
     frags = Chem.GetMolFrags(mol, asMols=True)
     if len(frags) > 1:
         mol = max(frags, key=lambda m: m.GetNumHeavyAtoms())
+    return mol
+
+
+def molecule_from_smiles(smiles: str, seed: int = 7, n_confs: int = 20, name: str = "", flat: bool = False) -> Molecule:
+    """Build a Molecule from a SMILES or InChI string (the InChI is detected by its 'InChI=' prefix)."""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    mol = _parse_structure(smiles)
 
     mol = Chem.AddHs(mol)
 
@@ -358,6 +371,7 @@ def render_html(entries: list[tuple[str, str, str]]) -> str:
 # Interactive HTML (rotate / zoom / pan in the browser, via 3Dmol.js)
 # --------------------------------------------------------------------------
 VIEWER_JS_URL = "https://3dmol.csb.pitt.edu/build/3Dmol-min.js"
+_INTERACTIVE_DEFAULT = "prettymolecule.html"
 
 
 def _molblock(symbols: list, xyz: np.ndarray, bonds: list, name: str) -> str:
@@ -507,15 +521,20 @@ def _read_file(path: str):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="SMILES -> stylised 3D ball-and-stick SVG/HTML")
-    ap.add_argument("smiles", nargs="*", help="one or more SMILES strings")
+    ap.add_argument("smiles", nargs="*", help="one or more SMILES or InChI strings")
     ap.add_argument("--file", help="text file: one 'SMILES [name]' per line")
     ap.add_argument("--name", action="append", help="name for each SMILES (repeatable)")
     ap.add_argument("-o", "--out", help="output .svg path (single molecule)")
     ap.add_argument("--outdir", default=".", help="directory for SVGs when several molecules")
     ap.add_argument("--html", help="also write an HTML page (gallery) to this path")
-    ap.add_argument("--interactive", nargs="?", const="prettymolecule.html", metavar="PATH",
-                    help="write an interactive HTML page (drag to rotate, scroll to zoom); "
-                         "relative paths and the default name go in the current directory")
+    ap.add_argument("--interactive", nargs="?", const=_INTERACTIVE_DEFAULT, metavar="PATH",
+                    help="with a structure: write an interactive 3D HTML page (drag to rotate, scroll "
+                         "to zoom); relative paths and the default name go in the current directory. "
+                         "With no structure: open the browser app (2D, 3D and interactive views)")
+    ap.add_argument("--port", type=int, default=0,
+                    help="port for the browser app (default: pick a free one)")
+    ap.add_argument("--no-browser", action="store_true",
+                    help="browser app: print the URL instead of opening a browser")
     ap.add_argument("--png", help="also write a PNG (needs cairosvg: pip install cairosvg)")
     ap.add_argument("--width", type=int, default=500)
     ap.add_argument("--height", type=int, default=400)
@@ -537,7 +556,23 @@ def main(argv=None):
     if a.file:
         jobs += _read_file(a.file)
     if not jobs:
-        ap.error("give at least one SMILES (or --file)")
+        if a.interactive is None:
+            ap.error("give at least one SMILES/InChI (or --file), or use --interactive "
+                     "on its own to open the browser app")
+        if a.interactive != _INTERACTIVE_DEFAULT:
+            ap.error("--interactive PATH needs a structure; use --interactive on its own "
+                     "to open the browser app")
+        from .app import serve
+        serve(
+            defaults={
+                "hydrogens": a.hydrogens, "ball_size": a.ball_size,
+                "rx": a.rx, "ry": a.ry, "rz": a.rz, "perspective": a.perspective,
+                "background": a.background or "", "confs": a.confs, "seed": a.seed,
+                "width": a.width, "height": a.height,
+            },
+            port=a.port, open_browser=not a.no_browser,
+        )
+        return
     for k, nm in enumerate(a.name or []):
         if k < len(jobs):
             jobs[k] = (jobs[k][0], nm)
