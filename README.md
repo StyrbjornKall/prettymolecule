@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/StyrbjornKall/prettymolecule/actions/workflows/tests.yml/badge.svg)](https://github.com/StyrbjornKall/prettymolecule/actions/workflows/tests.yml)
 
+![`prettymolecule` interactive visualizer](image.png)
+
 Turn a SMILES string into a flat, stylised ball-and-stick SVG (or HTML gallery).
 
 ## Install
@@ -49,3 +51,7 @@ mol = molecule_from_smiles("CCC(C)N1C(=O)NC(C)=C(Br)C1=O", name="bromacil")
 open("bromacil.svg", "w").write(render_svg(mol))
 open("bromacil_2d.svg", "w").write(render_svg(mol, flat=True))
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
