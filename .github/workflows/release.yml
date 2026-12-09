@@ -1,0 +1,72 @@
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:   # manual run: builds and uploads workflow artifacts only
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, ext: .exe }
+          - { os: macos-latest,   name: macos-arm64, ext: "" }
+          - { os: ubuntu-latest,  name: linux-x64,   ext: "" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+      - name: Build single-file executable
+        shell: bash
+        run: |
+          uv sync --locked
+          uv run --with pyinstaller pyinstaller --onefile --clean \
+            --name prettymolecule --paths src \
+            --collect-submodules prettymolecule \
+            packaging/launcher.py
+      - name: Smoke-test the executable
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          EXE="$GITHUB_WORKSPACE/dist/prettymolecule${{ matrix.ext }}"
+          "$EXE" "CCC(C)N1C(=O)NC(C)=C(Br)C1=O" -o bromacil.svg
+          test -s bromacil.svg
+          "$EXE" --interactive --no-browser --port 8765 &
+          PID=$!
+          sleep 10
+          curl --fail --silent --show-error http://127.0.0.1:8765/ > /dev/null
+          kill $PID
+      - name: Rename for release
+        shell: bash
+        run: |
+          mkdir out
+          cp "dist/prettymolecule${{ matrix.ext }}" "out/prettymolecule-${{ matrix.name }}${{ matrix.ext }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prettymolecule-${{ matrix.name }}
+          path: out/*
+
+  publish:
+    name: attach to release
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/* --clobber --repo "${{ github.repository }}"

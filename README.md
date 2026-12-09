@@ -26,6 +26,10 @@ prettymolecule "CCC(C)N1C(=O)NC(C)=C(Br)C1=O" --interactive   # writes prettymol
 
 Anywhere a SMILES is accepted, an InChI string (`InChI=1S/...`) works too.
 
+### Standalone app (no Python needed)
+
+Each [GitHub release](https://github.com/StyrbjornKall/prettymolecule/releases) includes ready-to-run executables for Windows (`.exe`), macOS (Apple silicon) and Linux. Download, run it, and the browser app opens. They are unsigned, so Windows SmartScreen / macOS Gatekeeper may ask for confirmation the first time (macOS: `chmod +x` and right-click > Open). Pass arguments to use the command line instead, e.g. `prettymolecule.exe CCO -o ethanol.svg`.
+
 ### Browser app
 
 ```bash
