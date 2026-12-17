@@ -7,10 +7,15 @@ name = "prettymolecule"
 version = "0.1.0"
 description = "Turn a SMILES string into a flat, stylised ball-and-stick SVG/HTML figure"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["numpy", "rdkit"]
+dependencies = [
+    "numpy",
+    "numpy<2; python_version < '3.11'",   # rdkit 2022.03.5 wheels are built against NumPy 1.x
+    "rdkit; python_version >= '3.11'",
+    "rdkit==2022.03.5; python_version < '3.11'",
+]
 keywords = ["chemistry", "smiles", "svg", "visualization", "rdkit"]
 
 [project.optional-dependencies]
